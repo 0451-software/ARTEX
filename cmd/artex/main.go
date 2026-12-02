@@ -243,17 +243,16 @@ func run() int {
 	defer mgr.Close()
 
 	// Emit prominent startup warnings if egress enforcement is off or active tasks run without target_gate.
-	ungatedActive := 0
-	if tasks, err := mgr.PG().ListTasks(); err == nil {
-		for _, t := range tasks {
-			if t.Status != "completed" && t.Status != "failed" && t.Status != "stopped" && !t.TargetGate {
-				ungatedActive++
-			}
-		}
+	// The counts are read once here (the banner is a boot-time view); GET
+	// /api/target-gate/posture serves the live values to the console.
+	posture, err := mgr.PG().TargetGatePosture()
+	if err != nil {
+		slog.Error("[security] read target-gate posture", "err", err)
 	}
 	server.LogSecurityStartupWarnings(server.SecurityPostureCheck{
 		EgressMode:         os.Getenv("EGRESS_MODE"),
-		UngatedActiveTasks: ungatedActive,
+		UngatedActiveTasks: posture.UngatedActiveTasks,
+		TargetGateOptedOut: posture.OptedOutActiveTasks > 0,
 	})
 
 	sandboxCfg, err := sandbox.PanelConfigFromEnv()

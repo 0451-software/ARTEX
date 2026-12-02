@@ -11,6 +11,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Added
 
+- **The target-gate posture is live.** `GET /api/target-gate/posture` returns `{"ungated_active_tasks": N, "opted_out_active_tasks": M}` computed on every call for the alive tasks outside the terminal statuses, so the console can show the current posture instead of a boot-time snapshot. The boot banner reads the same function and now fires the previously dead opt-out warning (`TargetGateOptedOut`). The terminal list is `done`/`failed`/`timeout` plus the legacy `completed`/`stopped` spellings: the old banner-only list missed `done`, so finished tasks were counted as ungated-active.
 - **`domain_suffix` asset interception rule kind**: a domain and its subdomains, matched on a label boundary. `example.com` matches `example.com` and `a.example.com`, but not `a.example.com.other.net` or `badexample.com`, which `fuzzy_domain`'s substring match also lets through; that makes it the kind to use for a task allow-list that covers a site. `*.example.com` and `.example.com` are stored as `example.com`. It is the label-boundary semantics the sandbox egress policy already applies, and a `domain_suffix` allow rule is now a scope domain for that policy too (`taskSandboxRunInfo` already read the kind). `fuzzy_domain` is unchanged. Migration `0026_asset_intercept_domain_suffix.sql` widens the `kind` CHECK constraint of both rule tables.
 
 ### Fixed

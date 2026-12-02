@@ -44,7 +44,7 @@ func TestTargetGateExemptionsAPI(t *testing.T) {
 
 	// The routes are behind the session, like the rest of the API.
 	for _, c := range []struct{ method, path string }{
-		{"GET", "/api/target-gate/exemptions"}, {"PUT", "/api/target-gate/exemptions"}, {"GET", "/api/target-gate/exemptions/history"},
+		{"GET", "/api/target-gate/exemptions"}, {"PUT", "/api/target-gate/exemptions"}, {"GET", "/api/target-gate/exemptions/history"}, {"GET", "/api/target-gate/posture"},
 	} {
 		rec := httptest.NewRecorder()
 		g.s.Handler().ServeHTTP(rec, httptest.NewRequest(c.method, c.path, strings.NewReader(`{"exemptions":[]}`)))

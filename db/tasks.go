@@ -480,6 +480,35 @@ RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned, patch.Pla
 	return task, nil
 }
 
+// terminalTaskStatusSQL lists the statuses whose tasks no longer run commands,
+// so the target gate does not matter for them. It covers the statuses
+// db.IsTerminal reports (done/failed/timeout) plus the legacy completed/stopped
+// spellings an older row may still carry: the boot-time banner used to list only
+// the legacy three, so a finished ("done") task was counted as ungated-active.
+const terminalTaskStatusSQL = `'done', 'failed', 'timeout', 'completed', 'stopped'`
+
+// TargetGatePosture is the live target-gate posture of the active tasks: how
+// many run with the gate off and how many were explicitly opted out of it. It
+// is the same population the boot banner counts (alive tasks whose status is
+// not terminal).
+type TargetGatePosture struct {
+	UngatedActiveTasks  int `json:"ungated_active_tasks"`
+	OptedOutActiveTasks int `json:"opted_out_active_tasks"`
+}
+
+// TargetGatePosture counts, on demand, the alive tasks that are not in a
+// terminal status, split by target_gate = false and target_gate_opt_out.
+func (d *DB) TargetGatePosture() (TargetGatePosture, error) {
+	var p TargetGatePosture
+	err := d.QueryRow(`SELECT
+	count(*) FILTER (WHERE NOT target_gate),
+	count(*) FILTER (WHERE target_gate_opt_out)
+FROM tasks
+WHERE deleted_at IS NULL AND status NOT IN (`+terminalTaskStatusSQL+`)`).
+		Scan(&p.UngatedActiveTasks, &p.OptedOutActiveTasks)
+	return p, err
+}
+
 // GetTask returns one alive task (nil if not found/deleted).
 func (d *DB) GetTask(id int64) (*Task, error) {
 	t, err := scanTask(d.QueryRow(`SELECT `+taskCols+` FROM tasks WHERE id=$1 AND deleted_at IS NULL`, id))
