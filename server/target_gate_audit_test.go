@@ -8,8 +8,8 @@ import (
 )
 
 // The target-gate audit over the real mux: a gate change through the task
-// metadata endpoint leaves a row attributed to the caller, and the posture
-// endpoint counts the active tasks on demand.
+// metadata endpoint leaves a row attributed to the caller, and a patch that
+// leaves the gate alone writes no row.
 
 type gateAuditRecord struct {
 	ChangedBy  string
@@ -47,15 +47,6 @@ FROM target_gate_audit_log WHERE task_id=$1 ORDER BY id`, taskID)
 	return out
 }
 
-func postureCount(t *testing.T, body map[string]any, field string) int {
-	t.Helper()
-	n, ok := body[field].(float64)
-	if !ok {
-		t.Fatalf("%s = %v (%T), want a number in %v", field, body[field], body[field], body)
-	}
-	return int(n)
-}
-
 // PATCH /api/tasks/{id} with target_gate records the change with the JWT
 // subject of the caller and the peer address, alongside the row update.
 func TestTaskMetadataPatchTargetGateAudit(t *testing.T) {
@@ -89,7 +80,3 @@ func TestTaskMetadataPatchTargetGateAudit(t *testing.T) {
 		t.Fatalf("audit rows after a rename = %+v, want the one gate row", rows)
 	}
 }
-
-// GET /api/target-gate/posture is authenticated and counts the active tasks on
-// every call: gated tasks do not count, undated active tasks do, terminal
-// tasks do not, and a gate change shows up without a restart.
