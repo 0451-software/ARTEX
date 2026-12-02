@@ -454,12 +454,19 @@ type TaskPatch struct {
 	PlanQuietMode *bool
 	// TargetGate flips the per-task target-gate opt-in; nil = leave unchanged.
 	TargetGate *bool
+	// TargetGateActor is who the target-gate change is recorded for (the JWT
+	// subject in the server). It is not stored on the task: it goes to
+	// target_gate_audit_log in the same transaction as the update. Ignored when
+	// TargetGate is nil.
+	TargetGateActor string
+	// TargetGateRemoteAddr is the peer address the target-gate change came
+	// from. Ignored when TargetGate is nil.
+	TargetGateRemoteAddr string
 }
 
-// UpdateTask applies a partial task name/pin mutation and returns the updated row.
-// Re-pinning an already pinned task preserves its original position.
-func (d *DB) UpdateTask(id int64, patch TaskPatch) (*Task, error) {
-	task, err := scanTask(d.QueryRow(`UPDATE tasks SET
+// updateTaskSQL is the row update of UpdateTask. A nil field has its $N
+// guard false and the column keeps its value.
+const updateTaskSQL = `UPDATE tasks SET
 	name = CASE WHEN $2::boolean THEN $3 ELSE name END,
 	pinned_at = CASE
 		WHEN $4::boolean IS NULL THEN pinned_at
@@ -470,11 +477,48 @@ func (d *DB) UpdateTask(id int64, patch TaskPatch) (*Task, error) {
 	target_gate = CASE WHEN $7::boolean THEN $8 ELSE target_gate END,
 	target_gate_opt_out = CASE WHEN $7::boolean THEN (NOT $8) ELSE target_gate_opt_out END
 WHERE id=$1 AND deleted_at IS NULL
-RETURNING `+taskCols, id, patch.Name != nil, patch.Name, patch.Pinned, patch.PlanQuietMode != nil, patch.PlanQuietMode, patch.TargetGate != nil, patch.TargetGate))
-	if err == sql.ErrNoRows {
-		return nil, nil
+RETURNING ` + taskCols
+
+// UpdateTask applies a partial task name/pin mutation and returns the updated row.
+// Re-pinning an already pinned task preserves its original position.
+//
+// A non-nil patch.TargetGate is an operator decision, so the update and the
+// target_gate_audit_log row that records it (before, after, actor, remote
+// address) commit in one transaction: the flag cannot move without its audit
+// row, and no audit row is written when the flag is left alone.
+func (d *DB) UpdateTask(id int64, patch TaskPatch) (*Task, error) {
+	update := func(sc interface{ Scan(...any) error }) (*Task, error) {
+		task, err := scanTask(sc)
+		if err == sql.ErrNoRows {
+			return nil, nil
+		}
+		return task, err
 	}
+	args := []any{id, patch.Name != nil, patch.Name, patch.Pinned, patch.PlanQuietMode != nil, patch.PlanQuietMode, patch.TargetGate != nil, patch.TargetGate}
+	if patch.TargetGate == nil {
+		return update(d.QueryRow(updateTaskSQL, args...))
+	}
+	tx, err := d.Begin()
 	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	var before bool
+	switch err := tx.QueryRow(`SELECT target_gate FROM tasks WHERE id=$1 AND deleted_at IS NULL FOR UPDATE`, id).Scan(&before); {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	task, err := update(tx.QueryRow(updateTaskSQL, args...))
+	if err != nil || task == nil {
+		return task, err
+	}
+	if _, err := tx.Exec(`INSERT INTO target_gate_audit_log(task_id, changed_by, remote_addr, before, after)
+VALUES ($1, $2, $3, $4, $5)`, id, patch.TargetGateActor, patch.TargetGateRemoteAddr, before, *patch.TargetGate); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	return task, nil

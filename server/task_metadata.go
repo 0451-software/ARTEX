@@ -55,7 +55,7 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		}
 		request.Name = &name
 	}
-	task, err := s.m.UpdateTaskMetadata(taskID, db.TaskPatch{Name: request.Name, Pinned: request.Pinned, PlanQuietMode: request.PlanQuietMode, TargetGate: request.TargetGate})
+	task, err := s.m.UpdateTaskMetadata(taskID, s.taskMetadataPatch(r, request.Name, request.Pinned, request.PlanQuietMode, request.TargetGate))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -65,4 +65,18 @@ func (s *Server) updateTaskMetadata(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, taskDTO(task, s.resolvedTaskStatus(task)))
+}
+
+// taskMetadataPatch builds the store patch from a validated request. A
+// target_gate change is an operator decision, so it carries the caller's
+// subject and peer address for target_gate_audit_log; db.UpdateTask writes the
+// audit row in the same transaction as the update. Any other field needs no
+// audit fields.
+func (s *Server) taskMetadataPatch(r *http.Request, name *string, pinned, quietMode, targetGate *bool) db.TaskPatch {
+	patch := db.TaskPatch{Name: name, Pinned: pinned, PlanQuietMode: quietMode, TargetGate: targetGate}
+	if targetGate != nil {
+		patch.TargetGateActor = s.approver(r)
+		patch.TargetGateRemoteAddr = peerIP(r)
+	}
+	return patch
 }
