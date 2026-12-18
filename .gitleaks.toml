@@ -1,0 +1,35 @@
+# Gitleaks allowlist for known-safe content.
+#
+# Source: Org Secret Scan (Gitleaks) run 50056027840
+# (0451-software/reusable-workflows, workflow "Org Secret Scan (Gitleaks)").
+# 21 finding(s) in that run, 0 real credentials.
+#
+# Every finding is a synthetic value used as a detector test input:
+#   - chatbridge/outbound_test.go: fake `AKIAAB...MNOP`, truncated PAT
+#     `ghp_12...2345`, `Winter2026!` / `admin:1234` curl examples, JWT stub
+#   - agent/agentic_guards_test.go, server/testmain_test.go,
+#     evidence/testmain_test.go: 64-hex and base64 `ARTEX_SECRET_KEY` fixtures
+#   - server/envseal_linux_test.go: `=leading-equals` placeholder
+#   - db/tools_secrets_test.go: `tool-cmd-plain`
+#   - server/auth_test.go: `legacy-key-0123456789abcdefghijkl`
+#   - notify/redact_test.go: `LEAKPROBE0123456789abcdef`
+#   - server/notify_api_test.go, notify/mask_test.go: DingTalk
+#     `SECabcdef123456` / `SECtest123456` / `abcdef123456` webhook secrets
+#   - web/src/lib/mock/data.ts: mock transcript quoting `curl -s
+#     'https://www.acme.com/...'`
+#   - server/auth.go: `keyChars`, the 62-character password alphabet constant
+#     (historical finding, surfaced only once the test findings were allowlisted)
+# No production credential is involved.
+#
+# Default rule set stays active (`useDefault = true`); the allowlist below is
+# an anchored exact-value match on the findings only — no path or file scoping.
+# gitleaks 8.24.3 reads .gitleaks.toml from the repo root automatically.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Exact synthetic secret-shaped test values (chatbridge/ARTEX tests)"
+regexes = [
+  '''^(?:"admin:my\ pass\ 2026!"|ghp_1234567890abcdefghijABCDEFGHIJ012345|AKIAABCDEFGHIJKLMNOP|eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjMifQ\.c2lnbmF0dXJlX3ZhbHVl|0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef|=leading\-equals|MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=|tool\-cmd\-plain|admin:1234|legacy\-key\-0123456789abcdefghijkl|LEAKPROBE0123456789abcdef|SECabcdef123456|abcdef123456|SECtest123456|'https://www\.acme\.com/search\?q=1')$''',
+  '''^abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789$''',
+]
